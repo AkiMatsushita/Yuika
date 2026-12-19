@@ -1,0 +1,8 @@
+bin/
+obj/
+.cli/
+.vs/
+
+dist/
+Yuika6-Windows.zip
+*.user

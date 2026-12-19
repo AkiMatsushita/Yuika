@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="Assembler/Assembler.csproj" />
+  <Project Path="Core/Core.csproj" />
+  <Project Path="Tests/Tests.csproj" />
+  <Project Path="Yuika/Yuika.csproj" />
+</Solution>

@@ -1,0 +1,5 @@
+<Project Sdk='Microsoft.NET.Sdk'>
+<PropertyGroup><TargetFramework>net10.0-windows</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup>
+<PropertyGroup><OutputType>WinExe</OutputType><UseWindowsForms>true</UseWindowsForms><ApplicationIcon>Yuika.ico</ApplicationIcon><ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode></PropertyGroup>
+<ItemGroup><ProjectReference Include='../Assembler/Assembler.csproj'/></ItemGroup>
+</Project>
