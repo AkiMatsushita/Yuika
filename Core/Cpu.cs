@@ -14,10 +14,10 @@ public static class Alu
     public static int Digit(int n) => Wrap(n, 3);
     public static int High(int n) => (n - Wrap(n, 27)) / 27;
 
+    public const string Digits = "nmkjihgfedcba0123456789JKMN";
     public static string Hepta(int n)
     {
-        const string digits = "nmkjihgfedcba0123456789JKMN";
-        return $"{digits[High(n)+13]}{digits[Wrap(n,27)+13]}";
+        return $"{Digits[High(n)+13]}{Digits[Wrap(n,27)+13]}";
     }
 
     public static string Trit(int n)
@@ -64,8 +64,12 @@ public static class Alu
 public sealed class Cpu
 {
     readonly int[] memory = new int[729];
-    public int A { get; private set; }
-    public int B { get; private set; }
+    readonly int[] registers = new int[4];
+    public int A { get => registers[0]; private set => registers[0] = value; }
+    public int X => registers[1];
+    public int Y => registers[2];
+    public int Z => registers[3];
+    public string? Fault { get; private set; }
     public int PC { get; private set; }
     public int SP { get; private set; } = 364;
     public int F { get; private set; }
@@ -97,40 +101,52 @@ public sealed class Cpu
         SP = Alu.Wrap(SP-1);
     }
     int Pop() => this[SP = Alu.Wrap(SP+1)];
-    void Result(int value)
+    void Result(int value, int target = 0)
     {
-        A = Alu.Wrap(value);
-        F = Math.Sign(A);
+        registers[target] = Alu.Wrap(value);
+        F = Math.Sign(registers[target]);
     }
 
     public void Step()
     {
         if (Halted) return;
-        int word = this[PC], imm = Alu.Wrap(word,27);
+        int word = this[PC], field = Alu.Wrap(word,27);
         var op = (Op)Alu.High(word);
-        if (!Enum.IsDefined(op))
-            throw new InvalidOperationException($"番地 {PC} に未定義命令 {Alu.Hepta(word)} があります。");
+        bool valid = op switch
+        {
+            Op.LDI or Op.LDIH => true,
+            Op.BR3 or Op.JMP or Op.HLT or Op.CALL or Op.RET => field == 0,
+            _ => Enum.IsDefined(op) && field is >= 0 and <= 3
+        };
+        if (!valid)
+        {
+            Fault = $"番地 {PC} で停止　未定義命令またはオペランド {Alu.Hepta(word)}";
+            Halted = true;
+            return;
+        }
+
         Fetch();
+        int operand = op is Op.LDI or Op.LDIH ? field : registers[field];
         switch (op)
         {
-            case Op.LDI: A = imm; break;
-            case Op.LDIH: A = imm*27 + Alu.Wrap(A,27); break;
-            case Op.LD: A = this[Fetch()+B]; break;
-            case Op.ST: Store(Fetch()+B,A); break;
-            case Op.SWP: (A,B) = (B,A); break;
+            case Op.LDI: A = operand; break;
+            case Op.LDIH: A = operand*27 + Alu.Wrap(A,27); break;
+            case Op.LD: A = this[Fetch() + (field == 0 ? 0 : operand)]; break;
+            case Op.ST: Store(Fetch() + (field == 0 ? 0 : operand),A); break;
+            case Op.SWP: registers[field] = A; A = operand; break;
             case Op.ADD: case Op.SUB: case Op.MIN: case Op.MAX: case Op.MUL:
-                Result(Alu.Apply(op,A,B)); break;
-            case Op.INC: Result(Alu.Apply(Op.ADD,A,1)); break;
-            case Op.DEC: Result(Alu.Apply(Op.SUB,A,1)); break;
-            case Op.NEG: Result(-A); break;
-            case Op.SHL: Result(A*3); break;
-            case Op.SHR: Result((A-Alu.Digit(A))/3); break;
-            case Op.CMP: F = Math.Sign(A-B); break;
+                Result(Alu.Apply(op,A,operand)); break;
+            case Op.INC: Result(Alu.Apply(Op.ADD,operand,1),field); break;
+            case Op.DEC: Result(Alu.Apply(Op.SUB,operand,1),field); break;
+            case Op.NEG: Result(-operand,field); break;
+            case Op.SHL: Result(operand*3,field); break;
+            case Op.SHR: Result((operand-Alu.Digit(operand))/3,field); break;
+            case Op.CMP: F = Math.Sign(A-operand); break;
             case Op.BR3: PC = this[PC+1+F]; break;
             case Op.JMP: PC = Fetch(); break;
             case Op.HLT: Halted = true; break;
-            case Op.PUSH: Push(A); break;
-            case Op.POP: A = Pop(); break;
+            case Op.PUSH: Push(operand); break;
+            case Op.POP: registers[field] = Pop(); break;
             case Op.CALL:
                 int dest = Fetch();
                 Push(PC);

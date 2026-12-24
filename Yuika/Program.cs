@@ -21,14 +21,12 @@ sealed class MonitorForm : Form
             ; 1 ～ 5 の合計を計算
             ; 結果を 100 番地へ保存
                 LDI  5
-                SWP
+                SWP  X
                 LDI  0
 
             loop:
-                ADD
-                SWP
-                DEC
-                SWP
+                ADD  X
+                DEC  X
                 BR3  done, done, loop
 
             done:
@@ -73,7 +71,7 @@ sealed class MonitorForm : Form
 
     public MonitorForm()
     {
-        Text="結香6-CPU   |   平衡三進法エミュレータ";
+        Text="結香6-CPU v0.2.0   |   平衡三進法エミュレータ";
         Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         Font=new Font("Yu Gothic UI",10);
         BackColor=Color.FromArgb(242,246,248);
@@ -85,7 +83,7 @@ sealed class MonitorForm : Form
         Controls.Add(layout);
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,45));
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,55));
-        foreach(int h in new[]{56,36,188,46,0,42})
+        foreach(int h in new[]{56,36,248,46,0,42})
             layout.RowStyles.Add(h==0 ? new RowStyle(SizeType.Percent,100) : new RowStyle(SizeType.Absolute,h));
         var tools=new FlowLayoutPanel { Dock=DockStyle.Fill };
         layout.Controls.Add(tools,0,0);
@@ -105,6 +103,12 @@ sealed class MonitorForm : Form
         speed.SelectedIndex=1;
         speed.SelectedIndexChanged+=(_,_)=>timer.Interval=speed.SelectedIndex==0 ? 1000 : 100;
         tools.Controls.Add(speed);
+        var guide=ActionButton("ヘルプ",ShowHelp);
+        guide.Width=76;
+        tools.Controls.Add(guide);
+        tools.AutoScroll=true;
+        tools.WrapContents=false;
+        HelpRequested+=(_,e)=>{ e.Handled=true; ShowHelp(); };
         timer.Tick+=(_,_)=>Advance(new[]{1,1,10,10000}[speed.SelectedIndex]);
         layout.Controls.Add(Title("アセンブリ"),0,1);
         layout.Controls.Add(Title("レジスタ"),1,1);
@@ -122,7 +126,7 @@ sealed class MonitorForm : Form
         layout.Controls.Add(ram,1,4);
         layout.Controls.Add(status,0,5);
         layout.SetColumnSpan(status,2);
-        foreach(string key in new[]{"A","B","PC","SP","F"}) regs.Rows.Add(key);
+        foreach(string key in new[]{"A","X","Y","Z","PC","SP","F"}) regs.Rows.Add(key);
         for(int i=-364;i<=364;i++) ram.Rows.Add(i.ToString());
         editor.TextChanged+=(_,_)=>{
             image=null;
@@ -141,6 +145,27 @@ sealed class MonitorForm : Form
             ForeColor=Color.White, FlatStyle=FlatStyle.Flat, FlatAppearance={BorderSize=0} };
         button.Click+=(_,_)=>action();
         return button;
+    }
+
+    void ShowHelp()
+    {
+        using var stream=typeof(MonitorForm).Assembly.GetManifestResourceStream("Help.md")!;
+        using var reader=new StreamReader(stream);
+        var text=reader.ReadToEnd();
+        int start=text.IndexOf("## 三方向",StringComparison.Ordinal);
+        int end=text.IndexOf("## ソースから",StringComparison.Ordinal);
+        if(start>=0 && end>start) text=text[start..end];
+        var help=new Form { Text="結香6-CPU　アセンブリガイド", Size=new Size(820,650),
+            StartPosition=FormStartPosition.CenterParent };
+        help.Controls.Add(new RichTextBox {
+            Dock=DockStyle.Fill, ReadOnly=true, BackColor=Color.White,
+            Font=new Font("Yu Gothic UI",11),
+            Text=string.Join(Environment.NewLine,text.Split('\n')
+                .Where(line=>!line.StartsWith("```") && !line.StartsWith("|-") && !line.StartsWith("|:"))
+                .Select(line=>line.TrimEnd().TrimStart('#').Replace("`","").Replace("**","")
+                    .Trim('|').Replace("|","    ")))
+        });
+        help.Show(this);
     }
 
     void Pause()
@@ -164,7 +189,7 @@ sealed class MonitorForm : Form
         if(image==null) { Assemble(); return; }
         Pause();
         cpu=new Cpu(image.Words);
-        ShowState($"準備完了　{image.Words.Length} ワード");
+        ShowState($"準備完了　{image.Used} トライト");
     }
     bool Ready()
     {
@@ -175,13 +200,9 @@ sealed class MonitorForm : Form
     void Advance(int steps)
     {
         if(!Ready()) return;
-        try
-        {
-            while(steps-->0 && !cpu.Halted) cpu.Step();
-            if(cpu.Halted) Pause();
-            ShowState(cpu.Halted ? "HLT 停止" : timer.Enabled ? "実行中" : "ステップ完了");
-        }
-        catch(InvalidOperationException e) { Pause(); status.Text=e.Message; }
+        while(steps-->0 && !cpu.Halted) cpu.Step();
+        if(cpu.Halted) Pause();
+        ShowState(cpu.Fault ?? (cpu.Halted ? "HLT 停止" : timer.Enabled ? "実行中" : "ステップ完了"));
     }
     void FocusAddress(int n)
     {
@@ -197,8 +218,8 @@ sealed class MonitorForm : Form
     }
     void ShowState(string message)
     {
-        int[] values=[cpu.A,cpu.B,cpu.PC,cpu.SP,cpu.F];
-        for(int i=0;i<5;i++) Display(regs.Rows[i],values[i],i==4);
+        int[] values=[cpu.A,cpu.X,cpu.Y,cpu.Z,cpu.PC,cpu.SP,cpu.F];
+        for(int i=0;i<values.Length;i++) Display(regs.Rows[i],values[i],i==6);
         regs.ClearSelection();
         for(int i=-364;i<=364;i++) Display(ram.Rows[i+364],cpu[i]);
         if(follow.Checked) FocusAddress(cpu.PC);
